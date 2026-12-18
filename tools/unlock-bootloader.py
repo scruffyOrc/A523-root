@@ -111,7 +111,9 @@ def cmd_dump(f):
         enc = "TZ-enc" if it['re_encrypt']==0x86734716 else "plain"
         pv = ""
         if it['actual_len'] <= 64 and it['re_encrypt'] == 0:
-            try: pv = f' = "{it["payload"].rstrip(b"\x00").decode("ascii")}"'
+            try:
+                payload_text = it["payload"].rstrip(b"\x00").decode("ascii")
+                pv = f' = "{payload_text}"'
             except: pass
         print(f"  [{i:2d}] {name:25s} {it['actual_len']:5d}B {enc:6s} {'CRC OK' if it['crc_ok'] else 'CRC FAIL'}{pv}")
     print(f"\nBootloader: {'UNLOCKED' if any(n=='fastboot_status_flag' for n,_ in entries) else 'LOCKED'}")
