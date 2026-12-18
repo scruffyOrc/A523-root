@@ -14,7 +14,7 @@
 #   ./emmc-tool.sh write <sector> <file>           Write file to sectors
 #   ./emmc-tool.sh gpt                             Read and display GPT table
 #   ./emmc-tool.sh dump  <partition> <file>         Dump entire partition
-#   ./emmc-tool.sh flash <partition> <file>         Write entire partition
+#   ./emmc-tool.sh flash <partition> <file>         Write image to named partition
 #
 set -euo pipefail
 
@@ -505,14 +505,15 @@ case "${1:-}" in
         echo "  $0 write <sector> <file>           Write file to sectors"
         echo "  $0 gpt                             Read and display GPT table"
         echo "  $0 dump  <partition> <file>         Dump entire partition"
-        echo "  $0 flash <partition> <file>         Write entire partition"
+        echo "  $0 flash <partition> <file>         Write image to named partition"
         echo ""
         echo "Root workflow:"
         echo "  1. $0 build"
         echo "  2. $0 gpt"
         echo "  3. $0 dump init_boot_a init_boot_a.img"
-        echo "  4. # Patch with Magisk on host machine"
-        echo "  5. $0 flash init_boot_a init_boot_a_patched.img"
-        echo "  6. # Remove SD card, reboot -> root!"
+        echo "  4. # Make verified backups; patch the active-slot init_boot with Magisk on the tablet"
+        echo "  5. # Follow README: verify Secure Storage patch and readback, then verify persistence"
+        echo "  6. # Flash only the patched active-slot init_boot; read back and compare"
+        echo "  7. # Keep original vbmeta; remove SD card, reboot, verify root"
         ;;
 esac
