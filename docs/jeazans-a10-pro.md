@@ -2,6 +2,8 @@
 
 This is a device-specific record of a successful Magisk 28.1 installation on December 17, 2026, using the original project's SRAM eMMC driver. It describes the tested sequence and adds verification and backup safeguards for future attempts.
 
+**Follow-up:** The same tablet subsequently booted an unofficial vanilla LineageOS 21 GSI and retained Magisk root. See [the tested LineageOS migration guide](jeazans-a10-pro-lineage.md) for the separate, destructive procedure. Do not apply the root-only rollback below to a modified super layout without restoring the matching original system partitions first.
+
 ## Confirmed hardware and software
 
 | Property | Observed value |
@@ -197,7 +199,7 @@ Approve the Magisk root prompt if presented. Actual observed result:
 
     uid=0(root) gid=0(root) groups=0(root) context=u:r:magisk:s0
 
-Magisk showed version 28.1. This is a confirmed root result, not a claim that fastboot unlock or GSI boot now works. Verified-boot properties were checked after the Secure Storage write, not again after Magisk root.
+Magisk showed version 28.1. This stage confirms root, not standard bootloader unlock or GSI boot. Verified-boot properties were checked after the Secure Storage write, not again at this root-only stage. The later [LineageOS follow-up](jeazans-a10-pro-lineage.md) separately verified patched userspace Fastbootd and GSI boot.
 
 ## 6. Restore stock if necessary
 
