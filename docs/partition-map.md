@@ -1,5 +1,7 @@
 # eMMC Partition Map and Boot Area Layout
 
+> This document describes the upstream KT1016. For the observed Jeazans A10 Pro GPT, see [the A10 Pro partition map](jeazans-a10-pro.md#2-enter-fel-and-make-backups). Always read the actual device's GPT before writing.
+
 ## eMMC Physical Structure
 
 The eMMC on the KT1016 (Longsys/FORESEE SCA64G, 64 GB) has four distinct areas:
