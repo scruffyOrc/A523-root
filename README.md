@@ -1,14 +1,14 @@
 # A523-root: First Root Method for Allwinner A523/T527
 
-**Root any Allwinner A523 tablet via FEL mode -- no exploit, no UART, no fastboot unlock required.**
+**A tested root method for selected Allwinner A523 tablets via FEL mode -- no UART or standard fastboot unlock required.**
 
 A bare-metal eMMC driver that runs entirely from 40 KB of SRAM, bypassing TrustZone, signed boot chains, and every other obstacle the A523 puts in your way.
 
 | | |
 |---|---|
 | **Target SoC** | Allwinner A523 / T527 (sun55iw3p1 "saturn") |
-| **Method** | FEL mode -> SRAM eMMC driver -> Magisk patch -> Secure Storage unlock |
-| **Confirmed on** | Jeazans KT1016 (863C_MB_V2.8), Android 14, kernel 5.15.144 |
+| **Method** | FEL mode -> SRAM eMMC driver -> Secure Storage flags -> Magisk-patched init_boot |
+| **Confirmed on** | Jeazans KT1016 (863C_MB_V2.8) and [Jeazans A10 Pro](docs/jeazans-a10-pro.md) (863C_V2.82_A10PRO_20260325), Android 14 |
 | **Root** | Magisk 28.1, `uid=0(root)` |
 
 [Quick Start](#quick-start) | [Full Procedure](#full-root-procedure) | [Technical Deep Dive](#technical-deep-dive) | [Tools](#tools) | [Compatibility](#compatibility) | [Contributing](#contributing)
@@ -17,41 +17,23 @@ A bare-metal eMMC driver that runs entirely from 40 KB of SRAM, bypassing TrustZ
 
 ## Quick Start
 
-> For people who just want root and already have FEL mode working.
+**Read the device-specific guide before writing eMMC.** This project writes raw internal storage; an incorrect offset, incompatible image or interrupted write may make your tablet unbootable. Confirm independent FEL recovery and preserve your own stock images first.
 
-```bash
-# 1. Build the eMMC driver
-cd tools && make docker
+- [Jeazans A10 Pro / 863C_V2.82: tested root workflow](docs/jeazans-a10-pro.md)
+- [Build a repeatable recovery microSD from source](docs/fel-recovery.md) (the previously referenced TOC0 was not distributed)
+- [Windows and Debian WSL2 setup](docs/windows-wsl2.md)
 
-# 2. Enter FEL mode (SD card method or Vol Down + Power)
-xfel version   # verify: AWUSBFEX ID=0x00185900(A523)
+For experienced users, the sequence is:
 
-# 3. Read the partition table
-./emmc-tool.sh gpt
+1. Record the exact firmware and active Android slot. Build the driver: `cd tools && make fel-emmc.bin` (or `make docker`).
+2. Enter FEL and verify `xfel version` (A523 family ID `0x00189000` on the A10 Pro), then `emmc-tool.sh info` and `emmc-tool.sh gpt`.
+3. Back up your pre-partition boot region, Secure Storage, both init_boot images, environment, and AVB partitions. Verify independent reads and copy the originals off the working disk.
+4. Confirm repeatable FEL entry using the recovery SD. Patch your own active-slot init_boot with Magisk and verify the patched file.
+5. Patch Secure Storage offline; verify it, write only the validated region, read it back, reboot stock Android, and return to FEL to check persistence.
+6. Confirm the current active slot and original init_boot still match the backup. Flash only the patched active-slot init_boot, then read it back and compare.
+7. Leave vbmeta unchanged. Remove the recovery card, boot Android and verify `adb shell su -c id`.
 
-# 4. Dump init_boot_a (keep this backup!)
-./emmc-tool.sh dump init_boot_a init_boot_a_original.img
-sha256sum init_boot_a_original.img
-
-# 5. Boot tablet normally, install Magisk, patch init_boot_a
-adb install Magisk-v28.1.apk
-adb push init_boot_a_original.img /storage/emulated/0/Download/
-# On tablet: Magisk > Install > Select and Patch a File > init_boot_a_original.img
-adb pull /storage/emulated/0/Download/magisk_patched-*.img .
-
-# 6. Re-enter FEL mode, flash patched image
-./emmc-tool.sh flash init_boot_a magisk_patched-28100_xxxxx.img
-
-# 7. Unlock bootloader via Secure Storage
-./emmc-tool.sh read 12288 256 secure_storage.bin
-python3 unlock-bootloader.py patch secure_storage.bin secure_storage_unlocked.bin
-python3 unlock-bootloader.py verify secure_storage_unlocked.bin
-./emmc-tool.sh write 12288 secure_storage_unlocked.bin
-
-# 8. Remove SD card, reboot, verify
-adb shell su -c id
-# uid=0(root) gid=0(root) groups=0(root) ...
-```
+The A10 Pro still reported locked/green after the Secure Storage write, but flags persisted and Magisk subsequently provided root. Do not use the Android lock-state properties alone as proof of failure.
 
 ---
 
@@ -59,7 +41,7 @@ adb shell su -c id
 
 The Allwinner A523 is a budget SoC that is surprisingly difficult to root:
 
-- **Locked bootloader with no unlock mechanism.** `fastboot flashing unlock` is a no-op. The "OEM Unlocking" toggle does nothing.
+- **Locked bootloader with no unlock mechanism.** The tested bootloaders do not expose a working standard fastboot unlock path; the OEM unlocking switch alone is not proof of unlock support.
 - **Signed boot chain with per-item RSA certificates.** Patching U-Boot is cryptographically rejected.
 - **TrustZone blocks DRAM writes from Non-Secure code.** FEL mode gives Non-Secure SVC (EL1). The SPC at the bus fabric silently drops all DRAM writes.
 - **TOC0 SD boot gives Secure SVC, not EL3.** Self-signed TOC0 payloads cannot reconfigure TrustZone.
@@ -81,141 +63,56 @@ The A523 BROM maps 40 KB of SRAM. The SMHC2 eMMC controller supports PIO/FIFO mo
 
 ### Prerequisites
 
-- `xfel` built from git HEAD with A523 support ([github.com/xboot/xfel](https://github.com/xboot/xfel))
-- Magisk v28.1+ APK ([github.com/topjohnwu/Magisk](https://github.com/topjohnwu/Magisk))
-- `emmc-tool.sh` + `fel-emmc.bin` (from this repository's `tools/` directory)
-- `unlock-bootloader.py` (from this repository's `tools/` directory)
-- USB-A to USB-C cable
-- macOS or Linux host
-- Docker (for building, or `arm-none-eabi-gcc` installed locally)
+- Working FEL access and independently tested recovery (see [FEL recovery](docs/fel-recovery.md)).
+- xfel with A523-family support ([source](https://github.com/xboot/xfel)).
+- A Linux host, or Windows with [WSL2/USBIPD](docs/windows-wsl2.md).
+- Local ARM cross-toolchain or Docker for building the eMMC driver, Python 3, and a reliable USB data cable.
+- Magisk 28.1 (the tested version) from [official releases](https://github.com/topjohnwu/Magisk/releases/tag/v28.1).
+- Enough space to save device-specific original images on a second disk.
 
-### Step 1: Enter FEL Mode
+### Step 1: Confirm FEL entry
 
-**Option A: SD Card (recommended)**
+The original KT1016 procedure uses either an SD recovery image or a hardware power-button sequence. On the A10 Pro, physical-button-only entry was not reliably reproducible; the source-built SD recovery image worked. See the full [SD build and recovery instructions](docs/fel-recovery.md), including how to write the image at sector 16. On a bootable system, adb reboot efex may also work.
 
-Write the FEL boot TOC0 to a microSD card at sector 16:
+### Step 2: Build tools and inventory
 
-```bash
-dd if=fel-sdboot-a523.toc0 of=/dev/sdX bs=512 seek=16
-```
+    cd tools
+    make fel-emmc.bin
+    sudo xfel version
+    sudo bash emmc-tool.sh info
+    sudo bash emmc-tool.sh gpt
 
-Insert the SD card, hold Vol Down, and power on. The BROM loads the TOC0 from SD and drops into FEL mode reliably every time. No timing-sensitive button combos needed.
+Use the actual GPT and storage capacity from your device. Confirm the active Android slot before dumping and patching its init_boot. The following device-specific guides provide the sector layout and commands; do not blindly reuse another model's offsets.
 
-> The SD card method was invaluable during the hundreds of reboot cycles required for driver development and debugging. If you plan to do any iterative work, use this method.
+### Step 3: Backup and prepare
 
-**Option B: Button combo (no SD card needed)**
+Follow [the complete A10 Pro workflow](docs/jeazans-a10-pro.md#2-enter-fel-and-make-backups) for original partition backups, checksums, independent reads and preparing the two modified files. The original KT1016 research is in [partition-map.md](docs/partition-map.md) and [secure-storage-format.md](docs/secure-storage-format.md).
 
-Power off completely. Then:
+The script adds the Secure Storage items fastboot_status_flag = "unlocked" and device_unlock = "unlock". A stock input may report that these two flags are absent; other checksum or integrity errors are a reason to stop.
 
-1. Hold Vol Down
-2. Press Power for 2 seconds, release Power
-3. Tap Power 3 more times (keep holding Vol Down)
-4. Screen stays completely off = success
-5. Connect USB cable
+### Step 4: Write and verify the Secure Storage change
 
-On some 863C boards, there is also a hardware FEL button on the PCB.
+Use the exact offset confirmed for your own firmware. On both documented devices it was sector 12288, 256 sectors (128 KiB). Verify the original against a fresh read, write only the validated modified file, read back and compare byte-for-byte. Boot stock Android, then return to FEL and verify the data persisted.
 
-**Verify FEL mode:**
+See [the staged write and persistence checks](docs/jeazans-a10-pro.md#4-write-secure-storage-first-then-verify-persistence). A persisted flag does not necessarily imply standard fastboot unlock.
 
-```bash
-xfel version
-# Expected: AWUSBFEX ID=0x00185900(A523) ...
-```
+### Step 5: Flash Magisk-patched init_boot
 
-### Step 2: Build the eMMC Driver
+Reconfirm the active slot and that the on-device image matches your original backup. Flash only the patched active-slot init_boot. Read it back and compare before rebooting. See [the tested flash sequence](docs/jeazans-a10-pro.md#5-flash-the-patched-active-init_boot).
 
-```bash
-cd tools
-make docker    # builds via Docker, no local toolchain needed
-# Or: make     # if you have arm-none-eabi-gcc installed
-```
+**Keep original vbmeta.** Upstream observed a boot halt with disabled vbmeta; the A10 Pro needed no vbmeta changes.
 
-### Step 3: Read the Partition Table
+### Step 6: Boot, verify and preserve recovery
 
-```bash
-./emmc-tool.sh gpt
-```
+Remove the recovery card and cold boot normally. In Linux:
 
-This reads the GPT and caches partition offsets. You need this before `dump` or `flash` commands.
+    adb shell su -c id
 
-### Step 4: Back Up Everything
+Or PowerShell:
 
-**Do this before making any changes.** These backups are your recovery path.
+    .\adb.exe shell su -c id
 
-```bash
-./emmc-tool.sh dump init_boot_a init_boot_a_original.img
-./emmc-tool.sh read 12288 256 secure_storage_original.bin
-./emmc-tool.sh dump env_a env_a_backup.bin
-sha256sum init_boot_a_original.img secure_storage_original.bin env_a_backup.bin
-```
-
-Save these files somewhere safe. If anything goes wrong, you can restore them via FEL.
-
-### Step 5: Patch init_boot_a with Magisk
-
-Boot the tablet normally (disconnect USB, remove SD card if present, hold power). Then:
-
-```bash
-adb install Magisk-v28.1.apk
-adb push init_boot_a_original.img /storage/emulated/0/Download/
-```
-
-On the tablet: open Magisk > Install > Select and Patch a File > select `init_boot_a_original.img`.
-
-```bash
-adb pull /storage/emulated/0/Download/magisk_patched-*.img .
-```
-
-### Step 6: Flash Patched init_boot_a
-
-Re-enter FEL mode (Step 1), then:
-
-```bash
-./emmc-tool.sh flash init_boot_a magisk_patched-28100_xxxxx.img
-```
-
-### Step 7: Unlock Bootloader via Secure Storage
-
-This is the critical Allwinner-specific step. The bootloader unlock state is stored in a proprietary "Secure Storage" area, not controlled by `fastboot flashing unlock`. See [docs/secure-storage-format.md](docs/secure-storage-format.md) for the full format documentation.
-
-```bash
-# Dump current Secure Storage
-./emmc-tool.sh read 12288 256 secure_storage_original.bin
-
-# Add unlock flags
-python3 unlock-bootloader.py patch secure_storage_original.bin secure_storage_unlocked.bin
-
-# Verify the patch
-python3 unlock-bootloader.py verify secure_storage_unlocked.bin
-
-# Write back
-./emmc-tool.sh write 12288 secure_storage_unlocked.bin
-```
-
-The `unlock-bootloader.py` script adds two items:
-- `fastboot_status_flag = "unlocked"`
-- `device_unlock = "unlock"`
-
-### Step 8: Keep Original vbmeta
-
-**Do NOT flash a disabled vbmeta.** This is an Allwinner-specific gotcha:
-
-- On most Android devices, `vbmeta --flags 0x02` (disable verification) lets you boot modified images.
-- On this Allwinner bootloader, vbmeta with `flags=0x02` causes an **immediate boot halt**: "your device is corrupt."
-- The correct approach: keep the **original** vbmeta (`flags=0x00`), unlock via Secure Storage, and let AVB do warn-and-continue (yellow boot state).
-
-### Step 9: Boot and Verify
-
-Remove the SD card (if used for FEL entry). Power cycle the tablet.
-
-You will see an orange/yellow "Your device has been unlocked" warning for 5 seconds, then Android boots normally.
-
-```bash
-adb shell su -c id
-# uid=0(root) gid=0(root) groups=0(root) ...
-```
-
-Open Magisk -- it should show "Installed" with version 28.1.
+Successful root reports uid=0(root). A boot warning may appear on the KT1016, but it is not required to establish root. Preserve stock files and the recovery SD. [Rollback instructions](docs/jeazans-a10-pro.md#6-restore-stock-if-necessary) restore the original active init_boot before restoring Secure Storage.
 
 ---
 
@@ -307,6 +204,7 @@ After discovering [SyterKit](https://github.com/YuzukiHD/SyterKit) (A523/T527 ba
 |------|------|---------|
 | eMMC driver | [`tools/fel-emmc.c`](tools/fel-emmc.c) | Bare-metal eMMC read/write from SRAM via FEL |
 | Orchestration | [`tools/emmc-tool.sh`](tools/emmc-tool.sh) | Shell script for chunked eMMC operations |
+| SD recovery builder | [`tools/build-fel-sdboot.sh`](tools/build-fel-sdboot.sh) | Build a local FEL-entry TOC0 and raw microSD image |
 | Bootloader unlock | [`tools/unlock-bootloader.py`](tools/unlock-bootloader.py) | Patch Allwinner Secure Storage for bootloader unlock |
 | PMIC power-off | [`tools/fel-pmic-poweroff.c`](tools/fel-pmic-poweroff.c) | Full cold shutdown via AXP717 I2C |
 | I2C scanner | [`tools/fel-i2c-scan.c`](tools/fel-i2c-scan.c) | Discover PMIC addresses on R_TWI bus |
@@ -343,6 +241,9 @@ Optional:
 
 | Document | Description |
 |----------|-------------|
+| [docs/jeazans-a10-pro.md](docs/jeazans-a10-pro.md) | Confirmed A10 Pro root, staged writes, verification and rollback |
+| [docs/fel-recovery.md](docs/fel-recovery.md) | Build the missing recovery TOC0 and microSD image from source |
+| [docs/windows-wsl2.md](docs/windows-wsl2.md) | Windows ADB, USBIPD, Debian WSL2 and toolchain setup |
 | [docs/secure-storage-format.md](docs/secure-storage-format.md) | Complete Allwinner Secure Storage binary format (original research) |
 | [docs/hardware-profile.md](docs/hardware-profile.md) | KT1016 hardware specifications, DRAM parameters, thermal zones |
 | [docs/partition-map.md](docs/partition-map.md) | GPT partition layout, boot area structure, eMMC layout |
@@ -356,14 +257,16 @@ Optional:
 
 - Jeazans KT1016 (863C_MB_V2.8, 863C_V28_C10_EEA_20240807)
 
-### Should Work As-Is
+- Jeazans A10 Pro (A10-PRO-BK, 863C_V2.82_A10PRO_20260325, Android 14, kernel 5.15.189), [tested workflow](docs/jeazans-a10-pro.md)
 
-Any device with:
+### Potentially Compatible (Not Yet Confirmed)
+
+Candidate devices with:
 - Allwinner A523 or T527 SoC
 - Accessible FEL mode (Vol Down + Power, or hardware FEL button)
 - eMMC storage (not NAND)
 
-The FEL eMMC driver talks to SMHC2 at 0x04022000, the standard Allwinner eMMC controller address. The PIO/FIFO approach does not depend on device-specific parameters.
+The FEL eMMC driver talks to SMHC2 at 0x04022000, the standard Allwinner eMMC controller address. The PIO/FIFO approach avoids DRAM-specific parameters, but storage initialization, boot policy and offsets must still be verified on each device.
 
 ### What Might Need Adjustment
 
@@ -391,19 +294,19 @@ Other A523/T527 devices with FEL access:
 A: Yes. Make full backups before starting (init_boot_a, Secure Storage, env_a, full pre-GPT boot area). The FEL eMMC driver makes comprehensive backups straightforward. A second device is only needed if you need to recover from corruption without backups.
 
 **Q: Can this brick my device?**
-A: The BROM (mask ROM) cannot be bricked. FEL mode is always available as a recovery path. The worst case is restoring the eMMC from backup via FEL. However, the eMMC driver can cause damage if you write to wrong sectors or corrupt non-volatile EXT_CSD fields, so always make backups first.
+A: Yes. The BROM is mask ROM, but usable FEL recovery is not guaranteed on every board or after every failure. Wrong-sector writes or corrupt non-volatile EXT_CSD fields can leave the device unbootable. Prove independent recovery before writing and keep verified backups.
 
 **Q: Why not just use `fastboot flashing unlock`?**
-A: It does not work on Allwinner devices. The bootloader ignores the standard Android unlock mechanism. Unlock state is stored in a proprietary Secure Storage area, not in the misc partition.
+A: It did not provide an unlock path on the tested devices. The bootloader ignores the standard Android unlock mechanism. Unlock state is stored in a proprietary Secure Storage area, not in the misc partition.
 
 **Q: Does root survive OTA updates?**
 A: Unknown. Magisk patches init_boot, and the Secure Storage unlock persists across reboots. An OTA that replaces init_boot would remove root (re-patchable via FEL). An OTA that rewrites Secure Storage would re-lock the bootloader (re-unlockable via FEL).
 
 **Q: What about T527 devices?**
-A: T527 is the same die as A523 with different marketing. The eMMC controller, SRAM layout, and FEL mode should be identical. The procedure should work, but partition layout and boot area offsets may differ.
+A: T527 is the same die as A523 with different marketing. The eMMC controller, SRAM layout, and FEL mode should be identical. Compatibility remains unconfirmed; the partition layout, boot policy and boot area offsets may differ.
 
 **Q: Can I use this to install a custom ROM?**
-A: The FEL eMMC driver gives raw block-level access to the entire eMMC, including the super partition. You could flash any partition image. However, the signed boot chain (boot0, BL31, OP-TEE, U-Boot) cannot be modified, so you are limited to replacing Android partitions within the framework the stock bootloader supports.
+A: The FEL eMMC driver gives raw block-level access to the entire eMMC, including the super partition. Raw access does not guarantee the bootloader will accept a replacement image. On the A10 Pro, DSU did not boot the selected GSI; a custom ROM remains unverified. Moreover, the signed boot chain (boot0, BL31, OP-TEE, U-Boot) cannot be modified, so you are limited to replacing Android partitions within the framework the stock bootloader supports.
 
 ---
 
@@ -427,7 +330,7 @@ If you have an A523 or T527 device and attempt this procedure, please:
 3. **Note any differences** -- different TOC0 offsets, Secure Storage layouts, or vbmeta behavior
 4. **Submit fixes** -- if you adapt the tools for a different A523/T527 device
 
-The more devices confirmed compatible, the better the documentation becomes.
+The more devices confirmed compatible, the better the documentation becomes. Do not share device-specific raw dumps, serial numbers, credentials or signing keys.
 
 ---
 
@@ -439,3 +342,4 @@ The more devices confirmed compatible, the better the documentation becomes.
 - **Andre Przywara** (apritzel) for sunxi-fw and A523 U-Boot upstreaming
 - **topjohnwu** for Magisk
 - **xboot project** for xfel
+- **scruffyOrc** for the A10 Pro validation, WSL2 workflow and recovery-card documentation
