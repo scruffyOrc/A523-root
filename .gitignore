@@ -20,3 +20,13 @@ __pycache__/
 *.swp
 *.swo
 *~
+
+# Locally generated recovery signing keys and containers
+*.pem
+*.toc0
+
+# Device backups and local verification metadata
+*-backup/
+*-modified/
+*-recovery/
+SHA256SUMS.txt
