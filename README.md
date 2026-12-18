@@ -10,6 +10,7 @@ A bare-metal eMMC driver that runs entirely from 40 KB of SRAM, bypassing TrustZ
 | **Method** | FEL mode -> SRAM eMMC driver -> Secure Storage flags -> Magisk-patched init_boot |
 | **Confirmed on** | Jeazans KT1016 (863C_MB_V2.8) and [Jeazans A10 Pro](docs/jeazans-a10-pro.md) (863C_V2.82_A10PRO_20260325), Android 14 |
 | **Root** | Magisk 28.1, `uid=0(root)` |
+| **GSI migration** | [Jeazans A10 Pro: LineageOS 21 / Android 14, root retained](docs/jeazans-a10-pro-lineage.md) |
 
 [Quick Start](#quick-start) | [Full Procedure](#full-root-procedure) | [Technical Deep Dive](#technical-deep-dive) | [Tools](#tools) | [Compatibility](#compatibility) | [Contributing](#contributing)
 
@@ -20,6 +21,7 @@ A bare-metal eMMC driver that runs entirely from 40 KB of SRAM, bypassing TrustZ
 **Read the device-specific guide before writing eMMC.** This project writes raw internal storage; an incorrect offset, incompatible image or interrupted write may make your tablet unbootable. Confirm independent FEL recovery and preserve your own stock images first.
 
 - [Jeazans A10 Pro / 863C_V2.82: tested root workflow](docs/jeazans-a10-pro.md)
+- [Jeazans A10 Pro: tested Fastbootd and LineageOS GSI migration](docs/jeazans-a10-pro-lineage.md) (after root; destructive, firmware-specific)
 - [Build a repeatable recovery microSD from source](docs/fel-recovery.md) (the previously referenced TOC0 was not distributed)
 - [Windows and Debian WSL2 setup](docs/windows-wsl2.md)
 
@@ -206,6 +208,9 @@ After discovering [SyterKit](https://github.com/YuzukiHD/SyterKit) (A523/T527 ba
 | Orchestration | [`tools/emmc-tool.sh`](tools/emmc-tool.sh) | Shell script for chunked eMMC operations |
 | SD recovery builder | [`tools/build-fel-sdboot.sh`](tools/build-fel-sdboot.sh) | Build a local FEL-entry TOC0 and raw microSD image |
 | Bootloader unlock | [`tools/unlock-bootloader.py`](tools/unlock-bootloader.py) | Patch Allwinner Secure Storage for bootloader unlock |
+| A10 Pro preflight | [`tools/A10-Pro-Lineage-Preflight-v3.ps1`](tools/A10-Pro-Lineage-Preflight-v3.ps1) | Verified partition backups and snapshot inventory using ADB |
+| A10 Pro Fastbootd builder | [`tools/A10-Pro-build-fastbootd-v2.py`](tools/A10-Pro-build-fastbootd-v2.py) | Firmware-hash-gated intermediate image; offline build only |
+| A10 Pro GSI builder | [`tools/A10-Pro-build-gsi-ready-v3.py`](tools/A10-Pro-build-gsi-ready-v3.py) | Firmware-hash-gated vendor boot with first-stage fstab changes; offline build only |
 | PMIC power-off | [`tools/fel-pmic-poweroff.c`](tools/fel-pmic-poweroff.c) | Full cold shutdown via AXP717 I2C |
 | I2C scanner | [`tools/fel-i2c-scan.c`](tools/fel-i2c-scan.c) | Discover PMIC addresses on R_TWI bus |
 | Register dump | [`tools/fel-regdump.c`](tools/fel-regdump.c) | DRAM controller/PHY register dump |
@@ -242,6 +247,7 @@ Optional:
 | Document | Description |
 |----------|-------------|
 | [docs/jeazans-a10-pro.md](docs/jeazans-a10-pro.md) | Confirmed A10 Pro root, staged writes, verification and rollback |
+| [docs/jeazans-a10-pro-lineage.md](docs/jeazans-a10-pro-lineage.md) | Confirmed LineageOS GSI migration on the exact A10 Pro firmware; backups, Fastbootd, AVB, partition changes and recovery boundaries |
 | [docs/fel-recovery.md](docs/fel-recovery.md) | Build the missing recovery TOC0 and microSD image from source |
 | [docs/windows-wsl2.md](docs/windows-wsl2.md) | Windows ADB, USBIPD, Debian WSL2 and toolchain setup |
 | [docs/secure-storage-format.md](docs/secure-storage-format.md) | Complete Allwinner Secure Storage binary format (original research) |
@@ -257,7 +263,7 @@ Optional:
 
 - Jeazans KT1016 (863C_MB_V2.8, 863C_V28_C10_EEA_20240807)
 
-- Jeazans A10 Pro (A10-PRO-BK, 863C_V2.82_A10PRO_20260325, Android 14, kernel 5.15.189), [tested workflow](docs/jeazans-a10-pro.md)
+- Jeazans A10 Pro (A10-PRO-BK, 863C_V2.82_A10PRO_20260325, Android 14, kernel 5.15.189), [tested root workflow](docs/jeazans-a10-pro.md) and [confirmed LineageOS 21 GSI migration](docs/jeazans-a10-pro-lineage.md). Boot completion, Magisk root and Bluetooth dock pairing verified on one tablet; full hardware and OTA compatibility not established.
 
 ### Potentially Compatible (Not Yet Confirmed)
 
@@ -306,7 +312,7 @@ A: Unknown. Magisk patches init_boot, and the Secure Storage unlock persists acr
 A: T527 is the same die as A523 with different marketing. The eMMC controller, SRAM layout, and FEL mode should be identical. Compatibility remains unconfirmed; the partition layout, boot policy and boot area offsets may differ.
 
 **Q: Can I use this to install a custom ROM?**
-A: The FEL eMMC driver gives raw block-level access to the entire eMMC, including the super partition. Raw access does not guarantee the bootloader will accept a replacement image. On the A10 Pro, DSU did not boot the selected GSI; a custom ROM remains unverified. Moreover, the signed boot chain (boot0, BL31, OP-TEE, U-Boot) cannot be modified, so you are limited to replacing Android partitions within the framework the stock bootloader supports.
+A: Yes, on the exact A10 Pro firmware documented in [the LineageOS migration guide](docs/jeazans-a10-pro-lineage.md). DSU failed to boot the selected GSI, but a firmware-specific userspace Fastbootd patch, regenerated local AVB footer, first-stage fstab edits and logical partition migration enabled an unofficial vanilla LineageOS 21 GSI. The stock kernel, vendor and signed top-level VBMeta remain in place. This is not a general bootloader unlock or official device port: the procedure reduces system AVB enforcement, erases userdata, and requires verified backups and independent FEL recovery. Other models/builds remain unverified.
 
 ---
 
@@ -342,4 +348,6 @@ The more devices confirmed compatible, the better the documentation becomes. Do 
 - **Andre Przywara** (apritzel) for sunxi-fw and A523 U-Boot upstreaming
 - **topjohnwu** for Magisk
 - **xboot project** for xfel
-- **scruffyOrc** for the A10 Pro validation, WSL2 workflow and recovery-card documentation
+- **Andy Yan / TrebleDroid** for the [tested LineageOS GSI](https://sourceforge.net/projects/andyyan-gsi/files/lineage-21-pre-qpr2-td/)
+- **MeisterLone** for the [related A523 LineageOS investigation](https://github.com/MeisterLone/A523-TrebleDroid-LineageOS-23)
+- **scruffyOrc** for the A10 Pro validation, WSL2 workflow, recovery-card documentation and confirmed LineageOS migration
