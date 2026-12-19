@@ -16,9 +16,10 @@
 | GSI | Andy Yan's unofficial TrebleDroid LineageOS 21, 20261109, arm64_bvN |
 | Boot | sys.boot_completed=1, ro.lineage.version=21.0-20261109-UNOFFICIAL-arm64_bvN |
 | Root after migration | Magisk 28.1; uid=0(root), context=u:r:magisk:s0 after reinstalling APK |
-| Bluetooth | Dock pairing confirmed |
+| Bluetooth | Dock pairing and A2DP playback confirmed after disabling the system-wide BT HAL (December 18, 2026; see [Bluetooth audio fix](#bluetooth-audio-fix)) |
+| TECHO5 Panel | Running; Bluetooth dock audio playback works without the previous application crash |
 | Package inventory | No Softwinner, YHK, Caxilysh, Google Play Services or Play Store matching the tested filter |
-| Not yet fully validated | Sustained stability, all peripherals (camera, microphone, audio, Wi-Fi, brightness, sleep), post-migration TECHO5, OTA and full rollback |
+| Not yet fully validated | Sustained stability, all peripherals (camera, microphone, Bluetooth call/microphone routing, Wi-Fi, brightness, sleep), full TECHO5 feature coverage, OTA and full rollback |
 
 The boot property still reported green. This is **not evidence that the modified operating system is authenticated by the OEM**: system AVB enforcement was intentionally reduced, the original signed VBMeta digest does not match the modified vendor boot, and the system image was replaced. Do not relock or apply an OEM OTA to this configuration. Keep the device on an appropriately trusted or isolated network. Never use this procedure on a device you do not own or have authorization to modify.
 
@@ -238,7 +239,48 @@ su was initially missing after factory reset. Reinstall the same [Magisk 28.1 AP
 
 Observed: uid=0(root) gid=0(root) groups=0(root) context=u:r:magisk:s0.
 
-If Magisk does not report installed, stop to investigate rather than reuse another device's image. Bluetooth dock pairing also succeeded. Camera, microphone, Wi-Fi, audio, display/sleep and TECHO5 should be tested separately. No claim of a full hardware certification, secure attestation, or guaranteed OTA support.
+If Magisk does not report installed, stop to investigate rather than reuse another device's image. Bluetooth dock pairing also succeeded. Bluetooth playback required the configuration fix below. Camera, microphone, Wi-Fi, display/sleep and remaining TECHO5 features should be tested separately. No claim of a full hardware certification, secure attestation, or guaranteed OTA support.
+
+### Bluetooth audio fix
+
+Validated December 18, 2026 on the same A10 Pro with LineageOS 21 (20261109), the original Android 13 vendor firmware, and an A2DP Bluetooth speaker dock.
+
+**Symptoms:** the dock pairs and connects normally, but audio does not play. TECHO5 Panel may force quit when starting playback, with `java.lang.IllegalStateException: play() called on uninitialized AudioTrack` in `PanelService.play()`. This is not just a TECHO5-specific audio format issue: Android also failed to create 44.1 kHz system sound tracks and 48 kHz media tracks.
+
+**Verified fix (no root commands, reflashing or additional modules required):**
+
+1. Open Android **Settings → Phh Treble Settings → Misc features**.
+2. Turn **Use System Wide BT HAL** **off**.
+3. Leave **Bluetooth workarounds** on **None**; no MediaTek/Huawei workaround or A2DP offload change was needed on this unit.
+4. Reboot Android, reconnect the dock and verify playback. TECHO5 Panel no longer crashed when connected, and audio played through the dock.
+
+**Why:** the failing audio policy dump contained both the stock vendor `bluetooth` module and the GSI system-side `sysbta` module. The vendor HAL reported that the A2DP software encoding datapath was not ready; AudioFlinger then could not create output tracks (status -38). After disabling the system-wide HAL and rebooting, the policy dump no longer contained `sysbta` and selected the connected A2DP device through the vendor Bluetooth module. This establishes which configuration works on this device, though the exact internal HAL interaction is not fully characterized.
+
+The retained vendor identifies its Bluetooth implementation as `aic`, with serial interface `/dev/ttyAS1`. Root-visible properties confirmed the resulting state:
+
+```text
+[persist.bluetooth.system_audio_hal.enabled]: [false]
+[persist.log.tag.bluetooth_vendor]: [aic]
+[persist.vendor.bluetooth_port]: [/dev/ttyAS1]
+```
+
+Read-only verification from PowerShell:
+
+```powershell
+.\adb.exe shell su -c "getprop persist.bluetooth.system_audio_hal.enabled"
+.\adb.exe shell dumpsys media.audio_policy | Select-String "sysbta|bluetooth"
+```
+
+Expected property value: `false`. Root is required to read this property on the tested build; ordinary `adb shell getprop` did not expose it. With the dock connected, the working policy showed a vendor Bluetooth output and an A2DP sink/selected device, with no `sysbta` module.
+
+For automated provisioning, the likely shell equivalent is shown below, **but it was not independently tested**; use the verified GUI procedure when possible. Do not run it if Bluetooth is already working.
+
+```powershell
+.\adb.exe shell su -c "setprop persist.bluetooth.system_audio_hal.enabled false"
+.\adb.exe reboot
+```
+
+This fix is specific to the tested GSI/vendor combination; other devices may require the opposite setting. Bluetooth microphone/SCO behavior and all other peripherals have not been fully validated. The TECHO5 crash also reveals a separate application error-handling issue: an unavailable/uninitialized AudioTrack should be handled without terminating the app. The OS configuration workaround does not fix that application code.
 
 ## 7. Failure handling and rollback checkpoints
 
