@@ -22,6 +22,7 @@ A bare-metal eMMC driver that runs entirely from 40 KB of SRAM, bypassing TrustZ
 
 - [Jeazans A10 Pro / 863C_V2.82: tested root workflow](docs/jeazans-a10-pro.md)
 - [Jeazans A10 Pro: tested Fastbootd and LineageOS GSI migration](docs/jeazans-a10-pro-lineage.md) (after root; destructive, firmware-specific)
+- [A10 Pro Bluetooth audio fix after GSI migration](docs/jeazans-a10-pro-lineage.md#bluetooth-audio-fix) (disable system-wide BT HAL if the dock pairs but does not play; verified with TECHO5 Panel)
 - [Build a repeatable recovery microSD from source](docs/fel-recovery.md) (the previously referenced TOC0 was not distributed)
 - [Windows and Debian WSL2 setup](docs/windows-wsl2.md)
 
@@ -263,7 +264,7 @@ Optional:
 
 - Jeazans KT1016 (863C_MB_V2.8, 863C_V28_C10_EEA_20240807)
 
-- Jeazans A10 Pro (A10-PRO-BK, 863C_V2.82_A10PRO_20260325, Android 14, kernel 5.15.189), [tested root workflow](docs/jeazans-a10-pro.md) and [confirmed LineageOS 21 GSI migration](docs/jeazans-a10-pro-lineage.md). Boot completion, Magisk root and Bluetooth dock pairing verified on one tablet; full hardware and OTA compatibility not established.
+- Jeazans A10 Pro (A10-PRO-BK, 863C_V2.82_A10PRO_20260325, Android 14, kernel 5.15.189), [tested root workflow](docs/jeazans-a10-pro.md) and [confirmed LineageOS 21 GSI migration](docs/jeazans-a10-pro-lineage.md). Boot completion, Magisk root, Bluetooth dock pairing and A2DP playback verified on one tablet. Playback and TECHO5 Panel operation with the Bluetooth dock required [disabling the system-wide BT HAL](docs/jeazans-a10-pro-lineage.md#bluetooth-audio-fix); full hardware and OTA compatibility not established.
 
 ### Potentially Compatible (Not Yet Confirmed)
 
